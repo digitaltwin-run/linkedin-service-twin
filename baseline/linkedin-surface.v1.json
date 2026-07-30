@@ -1,0 +1,82 @@
+{
+  "schema": "uri-twin.baseline/v1",
+  "twin_family": "linkedin-service",
+  "version": "1",
+  "summary": "Reviewed LinkedIn surface for preparing Subactor channel drafts without creating an account, accepting terms or publishing.",
+  "environment": {
+    "kind": "social-service-sandbox",
+    "required_bindings": ["instance_id"],
+    "optional_bindings": ["linkedin_organization_urn"],
+    "isolation": "Draft state is local to one twin process. External credentials and authority are never stored in the map."
+  },
+  "services": [
+    {
+      "id": "linkedin-official-api",
+      "connector": "urirun-connector-linkedin",
+      "transport": "https-api",
+      "discovery_uri": "linkedin://host/doctor/query/report",
+      "summary": "Official LinkedIn API connector; no password or browser automation."
+    },
+    {
+      "id": "linkedin-draft-sandbox",
+      "connector": "urirun-connector-linkedin",
+      "transport": "local-function",
+      "discovery_uri": "linkedin://host/doctor/query/report",
+      "summary": "Credential-free local draft route exposed by the reviewed connector."
+    }
+  ],
+  "resource_types": [
+    {"id": "linkedin.channel-draft", "service": "linkedin-draft-sandbox", "query_uri": "linkedin-twin://local/drafts/query/list", "identity_fields": ["id"]}
+  ],
+  "workflows": {
+    "prepare-first-channel-draft": {"requires": ["linkedin.post.draft"], "outcome": "A local Subactor LinkedIn launch pack exists; nothing was sent to LinkedIn."},
+    "inspect-live-profile": {"requires": ["linkedin.profile.read"], "outcome": "The OAuth-bound profile can be inspected."},
+    "publish-approved-post": {"requires": ["linkedin.post.publish"], "outcome": "An approved post may be published only through the official API and external execution gate."}
+  },
+  "credential_handles": {
+    "linkedin-oauth": {
+      "transport": "oauth2",
+      "authority": "LinkedIn member or organization scopes approved outside the twin",
+      "note": "Opaque vault handle only. Its presence describes technical readiness but never grants approval to publish."
+    }
+  },
+  "capabilities": [
+    {
+      "id": "linkedin.post.draft",
+      "effect": "command",
+      "transport": "local-function",
+      "risk": "R1",
+      "requires_credentials": [],
+      "provided_by": [{"connector": "urirun-connector-linkedin", "uri": "linkedin://host/post/command/draft"}],
+      "summary": "Validate and prepare post material locally without network access."
+    },
+    {
+      "id": "linkedin.profile.read",
+      "effect": "query",
+      "transport": "https-api",
+      "risk": "R0",
+      "requires_credentials": ["linkedin-oauth"],
+      "provided_by": [{"connector": "urirun-connector-linkedin", "uri": "linkedin://host/profile/query/read"}],
+      "summary": "Read the identity bound through OAuth."
+    },
+    {
+      "id": "linkedin.post.list",
+      "effect": "query",
+      "transport": "https-api",
+      "risk": "R0",
+      "requires_credentials": ["linkedin-oauth"],
+      "provided_by": [{"connector": "urirun-connector-linkedin", "uri": "linkedin://host/post/query/list"}],
+      "summary": "List recent posts for verification."
+    },
+    {
+      "id": "linkedin.post.publish",
+      "effect": "command",
+      "transport": "https-api",
+      "risk": "R3",
+      "requires_credentials": ["linkedin-oauth"],
+      "requires_capabilities": ["linkedin.profile.read"],
+      "provided_by": [{"connector": "urirun-connector-linkedin", "uri": "linkedin://host/post/command/publish", "preconditions": ["platform account and terms handled by Founder", "content approval and external execute gate remain outside the twin"]}],
+      "summary": "Publish through LinkedIn's official API; the twin cannot authorize or execute this effect by itself."
+    }
+  ]
+}
